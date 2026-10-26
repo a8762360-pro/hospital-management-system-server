@@ -23,14 +23,20 @@ const genAI = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
 //     credential: admin.credential.cert(serviceAccount)
 // });
 
-
 const admin = require("firebase-admin");
-const serviceAccount = require("./admin.json");
+
+const serviceAccount = JSON.parse(
+    Buffer.from(
+        process.env.FIREBASE_SERVICE_ACCOUNT,
+        "base64"
+    ).toString("utf8")
+    
+);
 
 if (!admin.apps.length) {
-  admin.initializeApp({
-    credential: admin.credential.cert(serviceAccount),
-  });
+    admin.initializeApp({
+        credential: admin.credential.cert(serviceAccount),
+    });
 }
 
 // Database Connection & Routes...
