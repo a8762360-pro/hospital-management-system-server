@@ -1,6 +1,5 @@
 node_modules
 .env
+# firebase-admin.json
 .vercel
-firebase-admin.json
-.vercel
-admin.json
+# admin.json

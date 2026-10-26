@@ -4,7 +4,7 @@ const cors = require('cors');
 require("dotenv").config();
 const bcrypt = require("bcrypt");
 const { MongoClient, ServerApiVersion, ObjectId } = require('mongodb');
-const admin = require("firebase-admin");
+// const admin = require("firebase-admin");
 
 const app = express();
 const port = process.env.PORT || 3000;
@@ -16,12 +16,22 @@ app.use(express.json()); // req.body পড়তে এটি আবশ্যক
 // Gemini AI Initialization (সঠিক পদ্ধতি)
 const genAI = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
 
-// Firebase Admin Initialization
-const serviceAccount = require('./admin.json');
+// // Firebase Admin Initialization
+// const serviceAccount = require('./admin.json');
 
-admin.initializeApp({
-    credential: admin.credential.cert(serviceAccount)
-});
+// admin.initializeApp({
+//     credential: admin.credential.cert(serviceAccount)
+// });
+
+
+const admin = require("firebase-admin");
+const serviceAccount = require("./admin.json");
+
+if (!admin.apps.length) {
+  admin.initializeApp({
+    credential: admin.credential.cert(serviceAccount),
+  });
+}
 
 // Database Connection & Routes...
 
