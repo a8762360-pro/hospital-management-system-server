@@ -12,8 +12,8 @@ const get_all_doctors = async (req, res) => {
 
 const get_single_doctor = async (req, res) => {
     try {
-        const id = req.params.id;
-        const query = { _id: new ObjectId(id) };
+        const email = req.params.email;
+        const query = { email: email };
         const result = await doctorsCollection.findOne(query);
         res.send(result);
     } catch (error) {
