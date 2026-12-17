@@ -1,6 +1,4 @@
 node_modules
 .env
-firebase-admin.json
-admin.json
 encode.js
 hospitaladmin.json
