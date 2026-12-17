@@ -1,9 +1,12 @@
-import { doctorsCollection, doctorSignupRequestCollection } from "../../db/db.js";
+import { doctorsCollection, doctorSignupRequestCollection, usersCollection } from "../../db/db.js";
 import admin from "firebase-admin";
+import bcrypt from "bcrypt";
+import { ObjectId } from "mongodb";
 
 const postDoctorRuquest = async (req, res) => {
     try {
         const doctorData = req.body;
+        console.log(doctorData)
         const result = await doctorSignupRequestCollection.insertOne(doctorData);
         res.send(result);
     } catch (error) {
@@ -77,9 +80,12 @@ const approveDoctorRequest = async (req, res) => {
             }
         }
 
+        const hashed_password = await bcrypt.hash(password, 9);
+
         // 3. পরিষ্কার Doctor অবজেক্ট তৈরি (password ও পুরনো _id বাদ দিয়ে)
         const doctorProfile = {
             ...restInfo,
+            password: hashed_password,
             role: role || "doctor",
             firebaseUid: firebaseUser.uid,
             status: "active",

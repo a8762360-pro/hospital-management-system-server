@@ -7,7 +7,7 @@ const doctorRequestRout = Router();
 doctorRequestRout.post("/", doctor_request_controller.postDoctorRuquest)
 doctorRequestRout.get("/",middleware.verifyFirebaseToken, doctor_request_controller.getAllDoctorRequest)
 doctorRequestRout.get("/:id",middleware.verifyFirebaseToken, doctor_request_controller.getSingleDoctorReq)
-doctorRequestRout.post("/approve/:id",middleware.verifyFirebaseToken, doctor_request_controller.approveDoctorRequest)
+doctorRequestRout.patch("/approve/:id",middleware.verifyFirebaseToken, doctor_request_controller.approveDoctorRequest)
 doctorRequestRout.delete("/reject/:id",middleware.verifyFirebaseToken, doctor_request_controller.deleteDoctorRequest)
 doctorRequestRout.patch("/:id",middleware.verifyFirebaseToken, doctor_request_controller.doctorStatusUpdate)
 

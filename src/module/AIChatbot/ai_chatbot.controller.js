@@ -1,5 +1,5 @@
 import 'dotenv/config';
-import { GoogleGenAI } from "@google/genai";
+import { GoogleGenAI, Type } from "@google/genai";
 import {
     ai_chatbot_collection,
     appointmentCollection,
@@ -23,7 +23,7 @@ const post_ai_chatbot = async (req, res) => {
 
         const isGuest = !userEmail || userEmail === 'Guest';
 
-        // ১. সমান্তরালে ডাটাবেজ থেকে ইউজার প্রোফাইল, হাসপাতালের লাইভ স্ট্যাটস, অ্যাপয়েন্টমেন্ট ও চ্যাট হিস্ট্রি আনা
+        // ১. ডাটাবেজ থেকে লাইভ ডাটা ও চ্যাট হিস্ট্রি আনা
         const [
             currentUser,
             totalDoctors,
@@ -39,7 +39,19 @@ const post_ai_chatbot = async (req, res) => {
             doctorsCollection ? doctorsCollection.countDocuments() : 0,
             doctorsCollection
                 ? doctorsCollection
-                    .find({}, { projection: { name: 1, specialist: 1, department: 1, availableDays: 1, availableTime: 1, consultationFee: 1 } })
+                    .find({}, {
+                        projection: {
+                            _id: 1,
+                            name: 1,
+                            specialist: 1,
+                            department: 1,
+                            availableDays: 1,
+                            availableTime: 1,
+                            consultationFee: 1,
+                            roomNumber: 1,
+                            image: 1
+                        }
+                    })
                     .toArray()
                 : [],
             appointmentCollection ? appointmentCollection.countDocuments() : 0,
@@ -51,7 +63,7 @@ const post_ai_chatbot = async (req, res) => {
                         { $count: "total" }
                     ])
                     .toArray()
-                    .then((res) => res[0]?.total || 0)
+                    .then((r) => r[0]?.total || 0)
                 : Promise.resolve(0),
             !isGuest && appointmentCollection
                 ? appointmentCollection
@@ -69,7 +81,6 @@ const post_ai_chatbot = async (req, res) => {
                 : null
         ]);
 
-        // রোল অনুযায়ী ইউজারের সংখ্যা (যদি usersCollection-এ role ফিল্ড থাকে)
         const [totalPatientsCount, totalNursesCount] = usersCollection
             ? await Promise.all([
                 usersCollection.countDocuments({ role: "patient" }),
@@ -77,53 +88,86 @@ const post_ai_chatbot = async (req, res) => {
             ])
             : [0, 0];
 
-        // ২. আগের চ্যাট হিস্ট্রি (সর্বশেষ ১০টি মেসেজ কনটেক্সট হিসেবে নেওয়া)
+        // MongoDB ObjectId কে স্ট্রিংয়ে রূপান্তর
+        const formattedDoctors = doctorsList.map((doc) => ({
+            ...doc,
+            _id: doc._id.toString()
+        }));
+
         const recentHistory = (chatDoc?.messages || [])
             .slice(-10)
             .map((m) => `${m.senderEmail === "medin-ai" ? "MEDIN AI" : "User"}: ${m.sms}`)
             .join("\n");
 
-        // ৩. সিস্টেম প্রম্পট (সব লাইভ কনটেক্সটসহ)
-        const systemPrompt = `You are MEDIN AI, an intelligent healthcare and hospital management assistant for MEDIN General Hospital.
+        // ২. Smart Triage ও Context সহ সিস্টেম প্রম্পট
+        const systemPrompt = `You are MEDIN AI, a senior healthcare triage and hospital management assistant for MEDIN General Hospital.
 
 Current Logged-in User Profile:
 - Name: ${currentUser?.name || (isGuest ? 'Guest User' : 'Not set')}
 - Email: ${userEmail || 'Guest'}
 - Role: ${currentUser?.role || (isGuest ? 'guest' : 'patient')}
-- Phone: ${currentUser?.phone || 'N/A'}
 
-Hospital Live Statistics & Directory:
+Hospital Live Statistics & Doctors Directory:
 - Total Doctors: ${totalDoctors}
 - Total Registered Patients: ${totalPatientsCount || uniquePatientsCount}
 - Total Nurses: ${totalNursesCount}
 - Total Appointments: ${totalAppointments}
-- Doctors List: ${JSON.stringify(doctorsList)}
+- Available Doctors: ${JSON.stringify(formattedDoctors)}
 
-Current User's Appointments (as Patient or Doctor):
+Current User's Appointments:
 ${JSON.stringify(userAppointments)}
 
 Recent Conversation History:
 ${recentHistory || "No previous messages."}
 
-Rules & Behavior:
-1. If the user asks who they are ("ami k", "who am i", "amar role ki", "ami ki doctor naki nurse"), answer directly and confidently using their Name, Email, and Role from the profile above.
-2. If the user asks about hospital stats (total doctors, total patients, nurses, doctor schedules, fees, departments), answer accurately using the live data above.
-3. Reply in the same language and tone the user uses (Bangla, Banglish, or English).
-4. Never reveal sensitive data like passwords, tokens, or private contact details of other patients.
-5. Keep responses natural, clear, and helpful.`;
+Core Responsibilities:
+1. **Symptom Triage & Doctor Recommendation**: When a user describes health symptoms (e.g., chest pain, skin rash, fever, toothache), identify the appropriate medical department, match the best doctor(s) from the Available Doctors list, mention their room number, schedule, and consultation fee, and include their exact "_id" in "recommendedDoctorIds". Never prescribe medications or give a definitive diagnosis.
+2. **Urgent Red-Flag Warning**: If symptoms sound critical (e.g., severe chest pain, breathing difficulty, heavy bleeding, stroke signs), set "urgencyLevel" to "emergency" and advise immediate emergency room care.
+3. **Appointment & Identity Queries**: Answer questions about user identity/role, hospital statistics, or appointment statuses accurately from the provided data.
+4. **Language Matching**: Reply naturally in the exact language/style the user uses (Bangla, Banglish, or English).`;
 
-        // ৪. Gemini মডেল কল করা
+        // ৩. Structured JSON Schema সহ Gemini কল
         const result = await genAI.models.generateContent({
             model: 'gemini-3.5-flash-lite',
             config: {
                 systemInstruction: systemPrompt,
+                responseMimeType: "application/json",
+                responseSchema: {
+                    type: Type.OBJECT,
+                    properties: {
+                        reply: {
+                            type: Type.STRING,
+                            description: "The conversational response to show in the chat bubble."
+                        },
+                        urgencyLevel: {
+                            type: Type.STRING,
+                            enum: ["normal", "moderate", "emergency"],
+                            description: "Triage urgency level based on user query."
+                        },
+                        recommendedDepartment: {
+                            type: Type.STRING,
+                            description: "Suggested hospital department if symptoms were mentioned, otherwise empty string."
+                        },
+                        recommendedDoctorIds: {
+                            type: Type.ARRAY,
+                            items: { type: Type.STRING },
+                            description: "Exact _id strings of matched doctors from Available Doctors list."
+                        }
+                    },
+                    required: ["reply", "urgencyLevel", "recommendedDoctorIds"]
+                }
             },
             contents: message,
         });
 
-        const responseText = result.text;
+        const parsed = JSON.parse(result.text);
 
-        // ৫. চ্যাট হিস্ট্রি সেভ করা (ডকুমেন্ট না থাকলে upsert দিয়ে তৈরি হবে)
+        // ৪. ম্যাচ করা ডাক্তারদের সম্পূর্ণ অবজেক্ট খুঁজে বের করা (ফ্রন্টএন্ড কার্ডের জন্য)
+        const recommendedDoctors = formattedDoctors.filter((doc) =>
+            parsed.recommendedDoctorIds?.includes(doc._id)
+        );
+
+        // ৫. চ্যাট হিস্ট্রি সেভ করা
         if (chat_id) {
             await ai_chatbot_collection.updateOne(
                 { chat_id },
@@ -139,7 +183,9 @@ Rules & Behavior:
                                 },
                                 {
                                     senderEmail: "medin-ai",
-                                    sms: responseText,
+                                    sms: parsed.reply,
+                                    urgencyLevel: parsed.urgencyLevel,
+                                    recommendedDoctors,
                                     timestamp: new Date().toISOString()
                                 }
                             ]
@@ -150,7 +196,12 @@ Rules & Behavior:
             );
         }
 
-        res.send({ reply: responseText });
+        res.send({
+            reply: parsed.reply,
+            urgencyLevel: parsed.urgencyLevel,
+            recommendedDepartment: parsed.recommendedDepartment || "",
+            recommendedDoctors
+        });
     } catch (error) {
         console.error("Gemini API Error:", error);
         res.status(500).send({ message: "Failed to fetch response from AI", error: error.message });
